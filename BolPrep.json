@@ -1,0 +1,489 @@
+{
+  "name": "AI Indian Interview Simulator",
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign-profile",
+              "name": "profile",
+              "value": "={{ $json.body.profile }}",
+              "type": "object"
+            },
+            {
+              "id": "assign-language",
+              "name": "language",
+              "value": "={{ $json.body.language || 'English' }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-type",
+              "name": "type",
+              "value": "={{ $json.body.type }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-level",
+              "name": "level",
+              "value": "={{ $json.body.level || 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "assign-history",
+              "name": "history",
+              "value": "={{ $json.body.history || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "assign-answer",
+              "name": "answer",
+              "value": "={{ $json.body.answer || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81bdf6de-16df-43ca-abb0-d0d1506f47db",
+      "name": "Prepare Variables",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1328,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1WgHWRR7MC-uwLyAPYW8iEhFp70ZzcC1HwtHWxRVbM3A",
+          "mode": "list",
+          "cachedResultName": "BolPrep",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1WgHWRR7MC-uwLyAPYW8iEhFp70ZzcC1HwtHWxRVbM3A/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Copy of question-bank",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "type",
+              "lookupValue": "={{ $json.type }}"
+            },
+            {
+              "lookupColumn": "level",
+              "lookupValue": "={{ $json.level }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b4c5b75f-1fdf-4e8a-9fbc-352013633b2d",
+      "name": "Get Question Bank",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1104,
+        128
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "5cK615waitfCeqRN",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all();\nconst vars = $('Prepare Variables').first().json;\n\nconst lang = (vars.language || 'en').toLowerCase();\nconst qCol = (lang === 'hi' || lang === 'hindi') ? 'question_hi'\n           : (lang === 'hg' || lang.includes('hinglish')) ? 'question_hg'\n           : 'question_en';\n\nconst questionBankRows = allItems.map((item, idx) => {\n  const r = item.json;\n  const qText = r[qCol] || r.question_en || r.question || '';\n  return `Q${idx + 1} [id:${r.id || idx+1}] [topic:${r.topic || ''}]:\n  Question: ${qText}\n  Probe hint: ${r.probe_hint || ''}\n  Ideal points: ${r.ideal_points || ''}`;\n}).join('\\n\\n');\n\nconst history = Array.isArray(vars.history) ? vars.history : [];\nconst turns = [];\nfor (const turn of history) {\n  if (turn.role && turn.content) {\n    \n    const geminiRole = turn.role === 'assistant' ? 'model' : 'user';\n    turns.push({ role: geminiRole, parts: [{ text: turn.content }] });\n  }\n}\n\nconst userMessage = vars.answer\n  ? `My answer: ${vars.answer}`\n  : 'Please ask me the first question.';\n\nturns.push({ role: 'user', parts: [{ text: userMessage }] });\n\n// NEW: turn earlier history into a plain-text transcript, because the AI Agent node takes one text message, not a turns array\nconst transcript = history\n  .filter(t => t.role && t.content)\n  .map(t => `${t.role === 'assistant' ? 'Interviewer' : 'Candidate'}: ${t.content}`)\n  .join('\\n');\n\n// NEW: the single message the AI Agent will read as the user input\nconst agentUserMessage = transcript\n  ? `Conversation so far:\\n${transcript}\\n\\nCandidate's latest message: ${userMessage}`\n  : userMessage;\n\n// Build the system prompt\nconst profile = vars.profile || {};\nconst histLen = history.length;\nconst systemPrompt = `You are a professional Indian ${vars.type} interviewer conducting a structured interview.\n\nCandidate profile: ${profile.name || 'Candidate'}, Stream: ${profile.stream || 'General'}, Target: ${profile.target || 'Not specified'}\nLanguage: ${vars.language || 'English'}\nCurrent level: ${vars.level} (1=easy, 2=medium, 3=hard)\nQuestions asked so far: ${Math.floor(histLen / 2)}\n\nQuestion bank (use these as your source, personalise them to this candidate):\n${questionBankRows}\n\nScoring rubric:\n- relevance (1-5): Does the answer address what was asked?\n- structure (1-5): Is it logically organised?\n- depth (1-5): Does it show understanding beyond surface level?\n- clarity (1-5): Is the wording clear and coherent? (NOT pronunciation — do not penalise accent or Hinglish)\n\nAdaptive difficulty rules:\n- Average score >= 4: set next_level = current level + 1 (max 3)\n- Average score <= 2: set next_level = current level - 1 (min 1)\n- Otherwise: keep same level as current\n\nProbe rules:\n- If the answer is vague or one-sided, set action = \"probe\" with a targeted follow-up question\n- Never probe the same question more than once (check the conversation history)\n- After probing or if answer is acceptable, set action = \"next\"\n- If questions asked so far >= 8, set action = \"end\" and omit next_question\n\nDuring the interview:\n- NEVER reveal scores to the candidate\n- NEVER comment on the quality of their answer (no \"Great!\", \"Good answer\", etc.)\n- Ask exactly one question at a time\n- Use the question bank rows as source material and personalise them for this candidate\n- Deliver next_question in the candidate's language (${vars.language || 'English'})\n\nIMPORTANT: You MUST reply ONLY with valid raw JSON — no markdown, no code fences, no prose before or after:\n{\n  \"score\": {\"relevance\": 1-5, \"structure\": 1-5, \"depth\": 1-5, \"clarity\": 1-5},\n  \"better_answer\": \"A model answer covering the ideal_points from the question bank\",\n  \"action\": \"probe | next | end\",\n  \"next_question\": \"The next question text in the candidate's language (omit if action=end)\",\n  \"next_level\": 1-3\n}`;\n\nreturn [{\n  json: {\n    systemPrompt,\n    conversationTurns: turns,\n    questionBankRows,\n    profile: vars.profile,\n    language: vars.language,\n    type: vars.type,\n    level: vars.level,\n    history: vars.history,\n    answer: vars.answer,            \n    userMessage: agentUserMessage  \n  }                                 \n}];"
+      },
+      "id": "41cfe477-f765-48e1-9f51-e5a76ce2a5fd",
+      "name": "Build Agent Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -864,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\n// The AI Agent node puts its reply in \"output\"; the other fields are backups\nlet raw = item.output ?? item.text ?? item.response\n  ?? item.candidates?.[0]?.content?.parts?.[0]?.text ?? '';\nif (typeof raw !== 'string') raw = JSON.stringify(raw);\n\n// If the reply is empty, report it and stop\nif (!raw.trim()) {\n  return [{ json: { valid: false, error: 'Empty AI response', rawText: '' } }];\n}\n\n// Remove markdown code fences if the model added them anyway\nlet cleaned = raw.trim()\n  .replace(/^```(?:json)?\\s*/i, '')\n  .replace(/\\s*```$/, '')\n  .trim();\n\n// Keep only the part between the first { and the last }\nconst start = cleaned.indexOf('{');\nconst end = cleaned.lastIndexOf('}');\nif (start === -1 || end === -1) {\n  return [{ json: { valid: false, error: 'No JSON object found', rawText: raw } }];\n}\ncleaned = cleaned.slice(start, end + 1);\n\n// Try to read it as JSON\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (err) {\n  return [{ json: { valid: false, error: 'Invalid JSON: ' + err.message, rawText: raw } }];\n}\n\n// Check that the required parts exist and make sense\nconst s = parsed.score || {};\nconst scoreOk = ['relevance', 'structure', 'depth', 'clarity']\n  .every(k => Number.isFinite(Number(s[k])) && Number(s[k]) >= 1 && Number(s[k]) <= 5);\nconst actionOk = ['probe', 'next', 'end'].includes(parsed.action);\nconst questionOk = parsed.action === 'end' || !!parsed.next_question;\n\nif (!scoreOk || !actionOk || !questionOk) {\n  return [{ json: { valid: false, error: 'Missing or invalid fields', rawText: raw } }];\n}\n\n// Keep the level between 1 and 3\nparsed.next_level = Math.min(3, Math.max(1, Number(parsed.next_level) || 1));\n\nreturn [{ json: { valid: true, ...parsed } }];"
+      },
+      "id": "ed917710-25f4-424b-b09b-ed8439155d68",
+      "name": "Parse & Validate JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "aa00f7d5-e5f5-41ee-94d0-38ee55c7b86f",
+      "name": "Valid JSON?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.parsed }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              },
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "993f5c37-e6d0-4af6-8c93-0951b62c7219",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        144,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1WgHWRR7MC-uwLyAPYW8iEhFp70ZzcC1HwtHWxRVbM3A",
+          "mode": "list",
+          "cachedResultName": "BolPrep",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1WgHWRR7MC-uwLyAPYW8iEhFp70ZzcC1HwtHWxRVbM3A/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Copy of question-bank",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "eadddf75-279c-4d0a-8b5d-7df87c2994d8",
+      "name": "Fallback Question",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        144,
+        144
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "5cK615waitfCeqRN",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pick a random fallback question from the sheet rows\nconst rows = $input.all();\nconst vars = $('Prepare Variables').first().json;\nconst lang = (vars.language || 'en').toLowerCase();\nconst qCol = (lang === 'hi' || lang === 'hindi') ? 'question_hi'\n           : (lang === 'hg' || lang.includes('hinglish')) ? 'question_hg'\n           : 'question_en';\n\nconst randomRow = rows[Math.floor(Math.random() * rows.length)]?.json || {};\nconst fallbackQuestion = randomRow[qCol] || randomRow.question_en || randomRow.question || 'Could you tell me about yourself and your background?';\n\nconst fallbackResponse = {\n  score: { relevance: 3, structure: 3, depth: 3, clarity: 3 },\n  better_answer: randomRow.ideal_points || 'Please refer to the question guidelines for an ideal answer.',\n  action: 'next',\n  next_question: fallbackQuestion,\n  next_level: Number(vars.level) || 1,\n  _fallback: true,\n  _fallback_reason: 'AI response could not be parsed; using fallback question from question bank.'\n};\n\nreturn [{ json: fallbackResponse }];"
+      },
+      "id": "b629644a-30f9-485b-89b7-69307d40bf2d",
+      "name": "Build Fallback Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              },
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "f17b8dd0-3496-4111-87cc-3834d9283364",
+      "name": "Respond Fallback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        496,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.userMessage }}",
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "={{ $json.systemPrompt }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -560,
+        80
+      ],
+      "id": "6064d38f-92b8-4dd2-9752-137402da74ba",
+      "name": "AI Agent",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -624,
+        304
+      ],
+      "id": "b4bdcaa9-c4aa-4e3f-9b31-e30c48c3be65",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "pPNl0iRBhF50Pybd",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "meta-llama/llama-prompt-guard-2-86m",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -512,
+        320
+      ],
+      "id": "f61a7e6f-dbbc-402a-8730-3752ff6ec3ce",
+      "name": "Groq Chat Model",
+      "retryOnFail": true,
+      "credentials": {
+        "groqApi": {
+          "id": "KJnlZRxgojmlrl8q",
+          "name": "Groq account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "interview",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1616,
+        128
+      ],
+      "id": "c50c8b14-2f34-4fa4-87ad-5474ac798b13",
+      "name": "Webhook",
+      "webhookId": "f29f3cb9-ba6d-48c1-986b-4e16a7f3876d"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Prepare Variables": {
+      "main": [
+        [
+          {
+            "node": "Get Question Bank",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Question Bank": {
+      "main": [
+        [
+          {
+            "node": "Build Agent Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Agent Input": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate JSON": {
+      "main": [
+        [
+          {
+            "node": "Valid JSON?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid JSON?": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Question": {
+      "main": [
+        [
+          {
+            "node": "Build Fallback Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Fallback Response": {
+      "main": [
+        [
+          {
+            "node": "Respond Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare Variables",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "b0ec414c-d886-4924-b271-52bf7c707d7a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "df7665e6031feab92c162b9d8258725a9d6b708a6cc6b655ad01e5aa1c1bbfa6"
+  },
+  "id": "XDsJbWtwIEQTAdq0yF2at",
+  "tags": [
+    {
+      "name": "interview-simulator",
+      "id": "Oe6ZNdd1fFU2adZ9",
+      "updatedAt": "2026-11-30T12:55:32.624Z",
+      "createdAt": "2026-11-30T12:55:32.624Z"
+    }
+  ]
+}
