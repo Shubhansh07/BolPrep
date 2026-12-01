@@ -4,13 +4,10 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Optional. Leave empty to run the built-in demo (no AI, no keys needed).
+      
       BOLPREP_WEBHOOK_URL: "${BOLPREP_WEBHOOK_URL:-}"
       MAX_QUESTIONS: "${MAX_QUESTIONS:-8}"
     restart: unless-stopped
-
-  # Optional local n8n: docker compose --profile n8n up --build
-  # Then import workflow/BolPrep_fixed.json and add your own credentials.
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
     profiles: ["n8n"]
