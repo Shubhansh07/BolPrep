@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BolPrep – AI Interview Practice</title>
+  <meta name="description" content="Personalised AI mock interviews for UPSC, State PSC, Banking, MBA and job candidates.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">BolPrep<span>.</span></div>
+  <span id="modeBadge" class="badge" role="status"></span>
+</header>
+
+<main>
+  <!-- 1. SETUP -->
+  <section id="screen-setup" class="screen active">
+    <h1>Practise the interview that shapes your future</h1>
+    <p class="lead">Pick a role, tell us about yourself, and get questions that adapt to your answers.</p>
+    <form id="setupForm" novalidate>
+      <fieldset>
+        <legend>1. Choose your interview</legend>
+        <div id="typeGrid" class="grid" role="radiogroup" aria-label="Interview type"></div>
+      </fieldset>
+      <fieldset>
+        <legend>2. About you</legend>
+        <label for="name">Name</label>
+        <input id="name" autocomplete="given-name" maxlength="60" required>
+        <label for="stream">Education / stream</label>
+        <input id="stream" maxlength="80" placeholder="e.g. B.Tech Civil, B.Com, BA History" required>
+        <label for="target">Target</label>
+        <input id="target" maxlength="80" placeholder="e.g. IAS, SBI PO, IIM Indore, Software role" required>
+      </fieldset>
+      <fieldset>
+        <legend>3. Preferences</legend>
+        <div class="two">
+          <div><label for="language">Language</label>
+            <select id="language"><option>English</option><option>Hindi</option><option>Hinglish</option></select></div>
+          <div><label for="level">Starting difficulty</label>
+            <select id="level"><option value="1">Easy</option><option value="2">Medium</option><option value="3">Hard</option></select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="optFeedback" checked> Show feedback after each answer</label>
+        <label class="check"><input type="checkbox" id="optSpeak"> Read questions aloud</label>
+      </fieldset>
+      <p id="setupError" class="error" role="alert" hidden></p>
+      <button class="btn primary" type="submit">Start interview</button>
+    </form>
+    <p class="note">BolPrep is an independent practice tool and is not affiliated with UPSC or any exam body. Your answers are sent as text to the interview service; audio is never recorded or saved.</p>
+  </section>
+
+  <!-- 2. INTERVIEW -->
+  <section id="screen-interview" class="screen">
+    <div class="meta">
+      <span id="qCount"></span><span id="levelBadge" class="badge"></span>
+    </div>
+    <div class="bar"><i id="barFill"></i></div>
+    <article class="card question">
+      <p id="questionText" aria-live="polite"></p>
+      <button class="btn ghost small" id="replayBtn" type="button">🔊 Replay</button>
+    </article>
+
+    <div id="answerBox">
+      <label for="answer">Your answer</label>
+      <textarea id="answer" rows="7" placeholder="Type your answer, or tap the mic and speak…"></textarea>
+      <div class="row">
+        <span id="wordCount" class="note">0 words</span>
+        <button class="btn ghost small" id="micBtn" type="button">🎤 Speak</button>
+      </div>
+      <p id="apiError" class="error" role="alert" hidden></p>
+      <div class="row">
+        <button class="btn ghost" id="endBtn" type="button">End &amp; see report</button>
+        <button class="btn primary" id="submitBtn" type="button">Submit answer</button>
+      </div>
+    </div>
+
+    <article id="feedbackBox" class="card feedback" hidden>
+      <h2>Practice feedback</h2>
+      <div id="scoreRow" class="scores"></div>
+      <p id="fbNotice" class="note" hidden></p>
+      <h3>A stronger answer</h3>
+      <p id="betterAnswer"></p>
+      <button class="btn primary" id="nextBtn" type="button">Next question</button>
+    </article>
+  </section>
+
+  <!-- 3. REPORT -->
+  <section id="screen-report" class="screen">
+    <h1>Your interview report</h1>
+    <div id="reportSummary" class="scores"></div>
+    <p id="reportNote" class="note"></p>
+    <article class="card"><h2>Focus on these next</h2><ul id="focusList"></ul></article>
+    <article class="card" id="weakCard" hidden><h2>Your weakest answer, improved</h2>
+      <p class="note" id="weakQ"></p><h3>You said</h3><p id="weakA"></p><h3>A stronger answer</h3><p id="weakBetter"></p></article>
+    <h2>All answers</h2>
+    <div id="allAnswers"></div>
+    <button class="btn primary" id="restartBtn" type="button">Practise again</button>
+  </section>
+</main>
+
+<div id="loading" class="loading" hidden><div class="spinner"></div><p id="loadingText">Thinking…</p></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
